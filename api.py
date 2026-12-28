@@ -14,12 +14,18 @@ from src.live_news_engine import get_live_company_news
 import pandas as pd
 
 app = Flask(__name__)
-CORS(app)
+_raw_origins = os.getenv(
+    "CORS_ORIGINS",
+    "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000",
+)
+CORS(app, origins=[o.strip() for o in _raw_origins.split(",") if o.strip()])
 
 # ─── Load fake-news model ───
 try:
-    model = pickle.load(open("models/fake_news_model.pkl", "rb"))
-    vec = pickle.load(open("models/tfidf_vectorizer.pkl", "rb"))
+    with open("models/fake_news_model.pkl", "rb") as f_model:
+        model = pickle.load(f_model)
+    with open("models/tfidf_vectorizer.pkl", "rb") as f_vec:
+        vec = pickle.load(f_vec)
     model_loaded = True
 except FileNotFoundError:
     model_loaded = False
@@ -41,8 +47,11 @@ mf_cache = {"df": None}
 def verify_news():
     if not model_loaded:
         return jsonify({"error": "Model not loaded"}), 500
-    text = request.json.get("text", "")
-    if not text.strip():
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"error": "Invalid JSON body"}), 400
+    text = payload.get("text", "")
+    if not isinstance(text, str) or not text.strip():
         return jsonify({"error": "No text provided"}), 400
     cleaned = clean(text)
     probs = model.predict_proba(vec.transform([cleaned]))[0]
@@ -311,4 +320,5 @@ def market_ticker():
 
 
 if __name__ == "__main__":
-    app.run(debug=True, port=5000)
+    debug_mode = os.getenv("FLASK_DEBUG", "false").lower() == "true"
+    app.run(debug=debug_mode, port=5000)
